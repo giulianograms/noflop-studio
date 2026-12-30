@@ -1,0 +1,6 @@
+.venv/
+programs/
+repos/
+installed.json
+__pycache__/
+.DS_Store

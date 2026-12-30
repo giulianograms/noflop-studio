@@ -1,0 +1,620 @@
+{
+ "kit": "1.0.0",
+ "checked": "2026-12-30",
+ "about": "What setup.py can install, where it comes from and who may use it. Every address is the project's own.",
+ "looks": {
+  "big_words": "2d",
+  "flat_cartoon": "2d",
+  "hand_drawn": "2d",
+  "kinetic": "2d",
+  "map_zoom": "2d",
+  "motion_graphics": "2d",
+  "paper": "2d",
+  "pixel_game": "2d",
+  "receipts": "2d",
+  "slideshow": "2d",
+  "story_cards": "2d",
+  "cartoon": "3d",
+  "cinema": "3d",
+  "documentary": "3d",
+  "flash_cuts": "3d",
+  "match_cut": "3d",
+  "old_tape": "3d",
+  "situation_room": "3d",
+  "speed_ramp": "3d",
+  "split_report": "3d",
+  "spotlight": "3d",
+  "stop_motion": "3d",
+  "time_lapse": "3d",
+  "to_camera": "3d",
+  "walkthrough": "3d",
+  "none": "3d"
+ },
+ "pins": {
+  "imageio-ffmpeg": [
+   "imageio-ffmpeg==0.8.2; python_version >= '3.10'",
+   "imageio-ffmpeg==0.6.0; python_version < '3.10'"
+  ],
+  "manim": [
+   "manim==0.22.1"
+  ]
+ },
+ "items": [
+  {
+   "id": "ffmpeg",
+   "name": "FFmpeg",
+   "kind": "program",
+   "version": "9.1",
+   "at_least": "6.0",
+   "license": "GPL-3.0-or-later",
+   "home": "https://ffmpeg.org",
+   "source": "https://github.com/FFmpeg/FFmpeg",
+   "why": "Puts the pictures, the voice, the captions and the sound together into one MP4.",
+   "looks": [
+    "paper",
+    "hand_drawn",
+    "big_words",
+    "kinetic",
+    "slideshow",
+    "motion_graphics",
+    "story_cards",
+    "flat_cartoon",
+    "receipts",
+    "map_zoom",
+    "pixel_game",
+    "cinema",
+    "cartoon",
+    "stop_motion",
+    "documentary",
+    "speed_ramp",
+    "split_report",
+    "spotlight",
+    "situation_room",
+    "walkthrough",
+    "to_camera",
+    "match_cut",
+    "old_tape",
+    "flash_cuts",
+    "time_lapse",
+    "none"
+   ],
+   "mb": {
+    "macos": 60,
+    "windows": 120,
+    "linux": 70
+   },
+   "command": "ffmpeg",
+   "get": {
+    "macos": [
+     {
+      "with": "brew",
+      "name": "ffmpeg"
+     },
+     {
+      "with": "pip",
+      "name": "imageio-ffmpeg"
+     }
+    ],
+    "windows": [
+     {
+      "with": "winget",
+      "name": "Gyan.FFmpeg.Essentials",
+      "version": "9.1"
+     },
+     {
+      "with": "pip",
+      "name": "imageio-ffmpeg"
+     }
+    ],
+    "linux": [
+     {
+      "with": "apt",
+      "name": "ffmpeg"
+     },
+     {
+      "with": "pip",
+      "name": "imageio-ffmpeg"
+     }
+    ]
+   }
+  },
+  {
+   "id": "pictures",
+   "name": "Pillow, numpy and OpenCV",
+   "kind": "python",
+   "version": "13.0.0, 2.6.0 and 5.1.0",
+   "license": "MIT-CMU, BSD-3-Clause and Apache-2.0",
+   "home": "https://python-pillow.github.io",
+   "source": "https://github.com/python-pillow/Pillow",
+   "why": "Move the built shots, draw the captions, make the sound effects and look at the finished frames. They stay in this folder.",
+   "looks": [
+    "paper",
+    "hand_drawn",
+    "big_words",
+    "kinetic",
+    "slideshow",
+    "motion_graphics",
+    "story_cards",
+    "flat_cartoon",
+    "receipts",
+    "map_zoom",
+    "pixel_game",
+    "cinema",
+    "cartoon",
+    "stop_motion",
+    "documentary",
+    "speed_ramp",
+    "split_report",
+    "spotlight",
+    "situation_room",
+    "walkthrough",
+    "to_camera",
+    "match_cut",
+    "old_tape",
+    "flash_cuts",
+    "time_lapse",
+    "none"
+   ],
+   "mb": {
+    "macos": 55,
+    "windows": 70,
+    "linux": 100
+   },
+   "packages": [
+    "pillow==13.0.0; python_version >= '3.11'",
+    "pillow==11.3.0; python_version < '3.11'",
+    "numpy==2.6.0; python_version >= '3.12'",
+    "numpy==2.0.2; python_version < '3.12'",
+    "opencv-python-headless>=4.10,<=5.1.0.95"
+   ],
+   "modules": [
+    "PIL",
+    "numpy",
+    "cv2"
+   ]
+  },
+  {
+   "id": "blender",
+   "name": "Blender",
+   "kind": "program",
+   "version": "5.2.6 LTS",
+   "at_least": "4.3",
+   "license": "GPL-2.0-or-later",
+   "home": "https://www.blender.org",
+   "source": "https://projects.blender.org/blender/blender",
+   "why": "Builds the 3D world of your video, moves the camera and renders every frame. What you make with it is yours.",
+   "looks": [
+    "cinema",
+    "cartoon",
+    "stop_motion",
+    "documentary",
+    "speed_ramp",
+    "split_report",
+    "spotlight",
+    "situation_room",
+    "walkthrough",
+    "to_camera",
+    "match_cut",
+    "old_tape",
+    "flash_cuts",
+    "time_lapse",
+    "none"
+   ],
+   "mb": {
+    "macos": 346,
+    "windows": 366,
+    "linux": 384
+   },
+   "command": "blender",
+   "get": {
+    "macos": [
+     {
+      "with": "brew",
+      "name": "blender@lts",
+      "cask": true
+     },
+     {
+      "arm64": {
+       "with": "file",
+       "url": "https://download.blender.org/release/Blender5.2/blender-5.2.6-macos-arm64.dmg",
+       "sha256": "443a85db32d012141f7420a656f6eea6199a93e29fa32d306de087bb4b48abde",
+       "mb": 346,
+       "holds": "Blender.app/Contents/MacOS/Blender"
+      },
+      "x64": {
+       "with": "file",
+       "url": "https://download.blender.org/release/Blender4.5/blender-4.5.18-macos-x64.dmg",
+       "sha256": "3a63826aa6611f00cfbd1dd6d5861af3c59559a45a7c233c53777b10924dee35",
+       "mb": 340,
+       "holds": "Blender.app/Contents/MacOS/Blender"
+      },
+      "with": "file"
+     }
+    ],
+    "windows": [
+     {
+      "with": "file",
+      "x64": {
+       "with": "file",
+       "url": "https://download.blender.org/release/Blender5.2/blender-5.2.6-windows-x64.zip",
+       "sha256": "005457c5228eb777adadc3587a8d8eef864cac730b92001f6cffd1918c1f033e",
+       "mb": 406,
+       "holds": "blender-5.2.6-windows-x64/blender.exe"
+      },
+      "arm64": {
+       "with": "file",
+       "url": "https://download.blender.org/release/Blender5.2/blender-5.2.6-windows-arm64.zip",
+       "sha256": "8f53dbbbbae93344e283a7e8e083cdcb25f17fead12dd4517810db0ea6de4c11",
+       "mb": 274,
+       "holds": "blender-5.2.6-windows-arm64/blender.exe"
+      }
+     }
+    ],
+    "linux": [
+     {
+      "with": "file",
+      "x64": {
+       "with": "file",
+       "url": "https://download.blender.org/release/Blender5.2/blender-5.2.6-linux-x64.tar.xz",
+       "sha256": "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e",
+       "mb": 384,
+       "holds": "blender-5.2.6-linux-x64/blender"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "resvg",
+   "name": "resvg",
+   "kind": "python",
+   "version": "0.6.0",
+   "license": "MIT, resvg itself Apache-2.0 OR MIT",
+   "home": "https://github.com/linebender/resvg",
+   "source": "https://github.com/baseplate-admin/resvg-py",
+   "why": "Turns the drawn layers of a flat look into sharp pictures. It stays in this folder.",
+   "looks": [
+    "paper",
+    "hand_drawn",
+    "big_words",
+    "kinetic",
+    "slideshow",
+    "motion_graphics",
+    "story_cards",
+    "flat_cartoon",
+    "receipts",
+    "map_zoom",
+    "pixel_game"
+   ],
+   "mb": {
+    "macos": 2,
+    "windows": 2,
+    "linux": 2
+   },
+   "packages": [
+    "resvg_py==0.6.0; python_version >= '3.10'",
+    "resvg_py==0.3.2; python_version < '3.10' and sys_platform != 'darwin'",
+    "resvg_py==0.2.0; python_version < '3.10' and sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "resvg_py==0.1.6; python_version < '3.10' and sys_platform == 'darwin' and platform_machine == 'x86_64'"
+   ],
+   "modules": [
+    "resvg_py"
+   ]
+  },
+  {
+   "id": "lucide",
+   "name": "Lucide icons",
+   "kind": "repo",
+   "version": "1.97.0",
+   "license": "ISC, some icons MIT",
+   "home": "https://lucide.dev",
+   "source": "https://github.com/lucide-icons/lucide",
+   "commit": "2be8263e72a5ec3b8ca07b4b64ed5385a5a545b5",
+   "paths": [
+    "icons",
+    "LICENSE"
+   ],
+   "why": "About 2,000 clean icons in one line style, for flat pictures.",
+   "looks": [
+    "paper",
+    "hand_drawn",
+    "big_words",
+    "kinetic",
+    "slideshow",
+    "motion_graphics",
+    "story_cards",
+    "flat_cartoon",
+    "receipts",
+    "map_zoom",
+    "pixel_game"
+   ],
+   "mb": {
+    "macos": 4,
+    "windows": 4,
+    "linux": 4
+   }
+  },
+  {
+   "id": "tabler",
+   "name": "Tabler icons",
+   "kind": "repo",
+   "version": "3.64.0",
+   "license": "MIT",
+   "home": "https://tabler.io/icons",
+   "source": "https://github.com/tabler/tabler-icons",
+   "commit": "e5a9efbccc476fb83f452c45afd5e40da2a77fdc",
+   "paths": [
+    "icons",
+    "LICENSE"
+   ],
+   "why": "More than 5,000 icons, also filled ones, when the first set has nothing that fits.",
+   "looks": [
+    "paper",
+    "hand_drawn",
+    "big_words",
+    "kinetic",
+    "slideshow",
+    "motion_graphics",
+    "story_cards",
+    "flat_cartoon",
+    "receipts",
+    "map_zoom",
+    "pixel_game"
+   ],
+   "mb": {
+    "macos": 8,
+    "windows": 8,
+    "linux": 8
+   }
+  },
+  {
+   "id": "maps",
+   "name": "Natural Earth",
+   "kind": "repo",
+   "version": "5.1.2",
+   "license": "Public domain",
+   "home": "https://www.naturalearthdata.com",
+   "source": "https://github.com/nvkelso/natural-earth-vector",
+   "commit": "f1890d9f152c896d250a77557a5751a93d494776",
+   "paths": [
+    "geojson/ne_110m_admin_0_countries.geojson",
+    "geojson/ne_50m_admin_0_countries.geojson",
+    "geojson/ne_50m_admin_1_states_provinces.geojson",
+    "geojson/ne_50m_land.geojson",
+    "geojson/ne_50m_lakes.geojson",
+    "geojson/ne_50m_populated_places_simple.geojson",
+    "LICENSE.md"
+   ],
+   "why": "Real borders, coasts, lakes and cities as plain data, so a map is right and nobody has to pay for it.",
+   "looks": [
+    "map_zoom"
+   ],
+   "mb": {
+    "macos": 4,
+    "windows": 4,
+    "linux": 4
+   }
+  },
+  {
+   "id": "node",
+   "name": "Node.js",
+   "kind": "program",
+   "version": "26.15.1 LTS",
+   "at_least": "22.19",
+   "license": "MIT",
+   "home": "https://nodejs.org",
+   "source": "https://github.com/nodejs/node",
+   "why": "Runs HyperFrames.",
+   "looks": [
+    "kinetic",
+    "motion_graphics",
+    "big_words",
+    "story_cards",
+    "slideshow"
+   ],
+   "mb": {
+    "macos": 58,
+    "windows": 41,
+    "linux": 35
+   },
+   "command": "node",
+   "get": {
+    "macos": [
+     {
+      "with": "brew",
+      "name": "node"
+     },
+     {
+      "with": "file",
+      "arm64": {
+       "with": "file",
+       "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz",
+       "sha256": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+       "mb": 58,
+       "holds": "node-v26.15.1-darwin-arm64/bin/node"
+      },
+      "x64": {
+       "with": "file",
+       "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-x64.tar.gz",
+       "sha256": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+       "mb": 60,
+       "holds": "node-v26.15.1-darwin-x64/bin/node"
+      }
+     }
+    ],
+    "windows": [
+     {
+      "with": "file",
+      "x64": {
+       "with": "file",
+       "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip",
+       "sha256": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+       "mb": 41,
+       "holds": "node-v26.15.1-win-x64/node.exe"
+      },
+      "arm64": {
+       "with": "file",
+       "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-arm64.zip",
+       "sha256": "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
+       "mb": 38,
+       "holds": "node-v26.15.1-win-arm64/node.exe"
+      }
+     }
+    ],
+    "linux": [
+     {
+      "with": "file",
+      "x64": {
+       "with": "file",
+       "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz",
+       "sha256": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+       "mb": 35,
+       "holds": "node-v26.15.1-linux-x64/bin/node"
+      },
+      "arm64": {
+       "with": "file",
+       "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.xz",
+       "sha256": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
+       "mb": 35,
+       "holds": "node-v26.15.1-linux-arm64/bin/node"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "hyperframes",
+   "name": "HyperFrames",
+   "kind": "repo",
+   "version": "0.10.82",
+   "license": "Apache-2.0",
+   "home": "https://hyperframes.heygen.com",
+   "source": "https://github.com/heygen-com/hyperframes",
+   "commit": "dd73df8fbbd6dd3ae88fb303990a4b8bfff84dfc",
+   "paths": [
+    "skills/hyperframes",
+    "skills/hyperframes-cli",
+    "skills/hyperframes-registry",
+    "LICENSE"
+   ],
+   "npm": "hyperframes@0.10.82",
+   "needs": [
+    "node"
+   ],
+   "why": "Moving type, charts and cards from a web page, with its own skills. Its first render fetches a small Chrome, about 210 MB.",
+   "looks": [
+    "kinetic",
+    "motion_graphics",
+    "big_words",
+    "story_cards",
+    "slideshow"
+   ],
+   "mb": {
+    "macos": 270,
+    "windows": 270,
+    "linux": 270
+   }
+  },
+  {
+   "id": "video-use",
+   "name": "video-use",
+   "kind": "repo",
+   "version": "0.1.0, October 8, 2026",
+   "license": "MIT",
+   "home": "https://github.com/browser-use/video-use",
+   "source": "https://github.com/browser-use/video-use",
+   "commit": "43cfc566833548093455c9d4a46bd69913b7e552",
+   "paths": [
+    "SKILL.md",
+    "LICENSE",
+    "helpers"
+   ],
+   "why": "Shows and cuts footage you filmed yourself. We leave out its part that wants an ElevenLabs key.",
+   "looks": [
+    "to_camera"
+   ],
+   "mb": {
+    "macos": 1,
+    "windows": 1,
+    "linux": 1
+   }
+  },
+  {
+   "id": "listen",
+   "name": "faster-whisper",
+   "kind": "python",
+   "version": "1.2.1",
+   "license": "MIT",
+   "home": "https://github.com/SYSTRAN/faster-whisper",
+   "source": "https://github.com/SYSTRAN/faster-whisper",
+   "why": "Finds the time of every word in a recording of your own voice. The sound stays on your computer. It fetches its listening model once, about 145 MB.",
+   "looks": [],
+   "mb": {
+    "macos": 250,
+    "windows": 260,
+    "linux": 290
+   },
+   "packages": [
+    "faster-whisper==1.2.1"
+   ],
+   "modules": [
+    "faster_whisper"
+   ]
+  },
+  {
+   "id": "manim",
+   "name": "Manim Community",
+   "kind": "program",
+   "version": "0.22.1",
+   "at_least": "0.19",
+   "license": "MIT",
+   "home": "https://www.manim.community",
+   "source": "https://github.com/ManimCommunity/manim",
+   "why": "Moving diagrams, graphs and formulas. Only if a shot really needs one.",
+   "looks": [],
+   "mb": {
+    "macos": 250,
+    "windows": 200,
+    "linux": 200
+   },
+   "command": "manim",
+   "get": {
+    "macos": [
+     {
+      "with": "brew",
+      "name": "manim"
+     }
+    ],
+    "windows": [
+     {
+      "with": "pip",
+      "name": "manim"
+     }
+    ],
+    "linux": []
+   }
+  }
+ ],
+ "left_out": [
+  {
+   "name": "Remotion",
+   "why": "Companies above a small size need a paid license."
+  },
+  {
+   "name": "Blender MCP",
+   "why": "Not needed. Blender runs from the command line here. If the Blender connector is on already, it can help you look at a scene."
+  },
+  {
+   "name": "geopandas",
+   "why": "Large, and the map data can be read as plain JSON."
+  },
+  {
+   "name": "Playwright",
+   "why": "HyperFrames brings its own browser."
+  },
+  {
+   "name": "rembg",
+   "why": "The model it starts with is not free for a video that earns money."
+  }
+ ]
+}
