@@ -269,6 +269,8 @@ def main():
         f"{Path(form.video).name}: {facts['width']}×{facts['height']}, {facts['fps']:g} pictures a second, "
         f"{facts['seconds']:.1f} seconds, {'with sound' if facts['sound'] else 'no sound'}."
     )
+    if not facts["sound"] and quiet[1]:
+        print("It has no sound. That's right only if they want this video without a voice.")
     if form.sheet:
         print(
             f"Look at {form.sheet}. Is the main thing large and clear in every picture, also the first one?"

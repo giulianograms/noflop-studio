@@ -2056,7 +2056,8 @@ def layers(
             base = draw.base()
         except Unclear as problem:
             drawing.note(f"back: {problem}")
-            base = Shot(drawing, dict(shot, back=drawing.paper), width, height).base()
+            draw = Shot(drawing, dict(shot, back=drawing.paper), width, height)
+            base = draw.base()
         write(folder / "base.png", base)
         found = [{"file": "base.png", "kind": "base", "deep": round(1 + drawing.parallax * 0.8, 3)}]
         found[0]["words"] = draw.words
