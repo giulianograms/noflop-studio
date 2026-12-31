@@ -9,20 +9,28 @@ and numbers. Nothing in here can start a program, open a file or go online.
 
 from __future__ import annotations
 
+import html
 import math
 import re
+from xml.etree import ElementTree  # noqa: S405 - only after declarations and entities were refused, see read()
 
 SHAPES = {"box": 3, "ball": 1, "tube": 2, "cone": 3, "ring": 2, "spin": 0, "slab": 1, "rope": 1, "text": 1}
 """Every shape and how many numbers it needs at least."""
+DARK = {"city": 2, "lamp": 1}
+"""What only the dark look has: a town behind a window, and light that comes out of a thing."""
 FINISHES = ("matte", "shiny", "metal", "glass", "soft", "glow", "wood", "paper", "cloth")
 FACES = ("neutral", "happy", "sad", "angry", "scared", "surprised", "smug", "sleepy", "talking")
-ARMS = ("down", "up", "wave", "point", "hold", "hips", "out", "chin", "head", "forward", "reach")
+ARMS = ("down", "up", "wave", "point", "hold", "hips", "out", "chin", "head", "forward", "reach",
+        "type", "phone", "crossed")  # fmt: skip
 HAIR = ("none", "short", "long", "bun", "curly", "spiky", "cap", "hat", "beanie", "helmet")
 CLOTHES = ("apron", "tie", "coat", "dress", "vest", "cape", "badge")
 LIGHTS = ("day", "warm", "studio", "sunset", "night", "cold", "alarm", "spot")
 SIZES = ("macro", "close", "medium", "wide", "far")
 SIDES = ("front", "left", "right", "behind", "above", "below", "top")
-MOST = {"things": 40, "parts": 90, "places": 12, "put": 28, "moves": 14, "shots": 80}
+MOST = {"things": 400, "parts": 90, "places": 60, "put": 28, "moves": 14, "shots": 130}
+"""Of a whole video. A long one has up to 120 shots, and only what a shot shows is ever built."""
+LETTERS, DEEP = 120_000, 60
+"""Of one piece of flat shapes: how long it may be, and how many groups can be inside each other."""
 FAR = 200.0
 NUMBER = re.compile(r"[-+]?(\d+(\.\d*)?|\.\d+)")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -30,8 +38,44 @@ NAME = re.compile(r"[a-z][a-z0-9_-]{0,30}(#\d{1,2})?")
 WORD = re.compile(r'"((?:[^"\\]|\\.){0,60})"|(\S+)')
 
 
+def hexed(color: str) -> tuple[float, float, float]:
+    """A color the way light adds up."""
+    parts = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return tuple(((x + 0.055) / 1.055) ** 2.4 if x > 0.04045 else x / 12.92 for x in parts)
+
+
 class Unclear(ValueError):
     """What is wrong with a line, in words that help whoever wrote it."""
+
+
+def read(fragment: object, most: int = LETTERS) -> ElementTree.Element:
+    """Plain shapes only. No declarations, no entities, nothing that points outside."""
+    text = str(fragment or "")
+    if len(text) > most:
+        raise Unclear("the drawing is too long")
+    text = re.sub(r"<!--.*?-->|<\?xml[^>]*\?>", "", text, flags=re.S)
+    if "<!" in text or "<?" in text:
+        raise Unclear("only plain SVG shapes are read")
+    text = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d{1,6}|#x[0-9a-fA-F]{1,5});)(\w{2,12};)?", named, text)
+    try:
+        found = ElementTree.fromstring(f'<g xmlns:xlink="link">{text}</g>')  # noqa: S314 - nothing to expand is left
+    except ElementTree.ParseError as problem:
+        raise Unclear(f"this is not complete SVG: {problem}") from None
+    row, deep = [found], 0
+    while row:
+        row, deep = [child for one in row for child in one], deep + 1
+        if deep > DEEP:
+            raise Unclear("too many groups are inside each other")
+    return found
+
+
+def named(found: re.Match) -> str:
+    known = html.unescape(found.group(0)) if found.group(1) else "&"
+    return (
+        known
+        if known != found.group(0) and "&" not in known and "<" not in known
+        else "&amp;" + (found.group(1) or "")
+    )
 
 
 class Words:
@@ -47,6 +91,8 @@ class Words:
         return self.at < len(self.all)
 
     def word(self) -> str:
+        if not self.more():
+            raise Unclear("something is missing in this line" if self.all else "an empty line")
         quoted, plain = self.all[self.at]
         self.at += 1
         return plain.lower() if plain is not None else ""
@@ -61,10 +107,10 @@ class Words:
         self.at += 1
         return "".join(c for c in quoted if c == "\n" or c.isprintable())[:60]
 
-    def numbers(self, least: int = 0, most: int = 3) -> list[float]:
+    def numbers(self, least: int = 0, most: int = 3, far: float = FAR) -> list[float]:
         found = []
         while len(found) < most and self.more() and NUMBER.fullmatch(self.peek()):
-            found.append(max(-FAR, min(FAR, float(self.word()))))
+            found.append(max(-far, min(far, float(self.word()))))
         if len(found) < least:
             raise Unclear(f"{least} numbers are needed after {self.before()}")
         return found
@@ -113,13 +159,18 @@ def part(line: str) -> dict:
         return hand(words)
     if kind in ("room", "ground", "water"):
         return around_it(words)
-    if kind not in SHAPES:
-        return put(line)
+    # The toy world has a ready thing called lamp. Light needs its watts right away, a thing never starts with a number.
+    counted = len(words.all) > 1 and NUMBER.fullmatch(words.all[1][1] or "")
+    if kind not in SHAPES and not (kind in DARK and counted):
+        found = put(line)
+        if found["kind"] == "label":
+            raise Unclear("a label belongs in put of a shot")
+        return found
     words.word()
     found = {"kind": kind, "at": [0.0, 0.0, 0.0], "turn": [0.0, 0.0, 0.0], "size": [1.0, 1.0, 1.0]}
     if kind == "text":
         found["say"] = words.said()
-    found["numbers"] = words.numbers(SHAPES[kind], 3)
+    found["numbers"] = words.numbers((SHAPES | DARK)[kind], 3, 4000.0 if kind == "lamp" else FAR)
     if any(n <= 0 for n in found["numbers"]) and kind not in ("cone",):
         raise Unclear(f"the sizes of a {kind} have to be above zero")
     found["points"] = words.points(3 if kind == "rope" else 2)
@@ -127,12 +178,17 @@ def part(line: str) -> dict:
         raise Unclear(f"a {kind} needs points like 0.1,0 0.2,0.5" + (",0.1" if kind == "rope" else ""))
     if kind == "slab" and len(found["points"]) < 3:
         raise Unclear("a slab needs at least three points")
+    if kind == "lamp":
+        found["down"] = False
+        found["numbers"][1:] = [min(1.0, n) for n in found["numbers"][1:]]
     while words.more():
         key = words.word()
         if place_of(words, key, found):
             continue
         if key == "color":
             found["color"] = words.color()
+        elif key == "down" and kind == "lamp":
+            found["down"] = True
         elif key in FINISHES:
             found["finish"] = key
         elif key == "round":
@@ -214,8 +270,10 @@ def person(words: Words) -> dict:
                 found["hair_color"] = words.word()
         elif key in ("beard", "mustache", *CLOTHES):
             found["extras"][key] = words.word() if COLOR.fullmatch(words.peek()) else None
-        elif key in ("glasses", "sunglasses", "crown"):
+        elif key in ("glasses", "sunglasses", "crown", "hood", "code"):
             found["extras"][key] = None
+        elif key == "color" or COLOR.fullmatch(key):  # the dark look: the whole figure in one color
+            found["color"] = words.color() if key == "color" else key
         else:
             raise Unclear(f"person doesn't know the word {key[:30]}")
     if not shirt and ("coat" in found["extras"] or "tie" in found["extras"]):
@@ -232,7 +290,7 @@ def hand(words: Words) -> dict:
         key = words.word()
         if place_of(words, key, found):
             continue
-        if key in ("skin", "sleeve"):
+        if key in ("skin", "sleeve", "color"):
             found[key] = words.color()
         elif key in ("left", "right", "below", "above"):
             found["from"] = key
@@ -243,11 +301,34 @@ def hand(words: Words) -> dict:
     return found
 
 
+def label(words: Words) -> dict:
+    """label "3 CLICKS" "17:15" on laptop left color #FF4A3A: words in a thin frame, with a line to the thing"""
+    words.word()
+    found = {"kind": "label", "id": "label", "say": words.said(), "small": "", "on": "", "side": "right"}
+    if words.more() and words.all[words.at][0] is not None:
+        found["small"] = words.said()
+    while words.more():
+        key = words.word()
+        if key == "on":
+            if not NAME.fullmatch(words.peek()):
+                raise Unclear("on needs the name of the thing the label is about")
+            found["on"] = words.word()
+        elif key in ("left", "right", "above", "below"):
+            found["side"] = key
+        elif key == "color":
+            found["color"] = words.color()
+        else:
+            raise Unclear(f"label doesn't know the word {key[:30]}")
+    return found
+
+
 def put(line: str) -> dict:
     """Something that was built before, standing somewhere."""
     words = Words(line)
     if words.peek() == "hand":
         return hand(words)
+    if words.peek() == "label" and len(words.all) > 1 and words.all[1][0] is not None:
+        return label(words)
     name = words.word()
     if not NAME.fullmatch(name):
         raise Unclear(f"{name[:30] or 'an empty line'} is no name")
@@ -407,6 +488,20 @@ def readable(lines, read, most: int, where: str, wrong: list[str]) -> list[dict]
     return found
 
 
+def amount(lines: list[dict], things: dict, deep: int = 0, known: dict | None = None) -> int:
+    """How many pieces these lines become. A repeat inside a repeat grows very fast."""
+    found, known = 0, {} if known is None else known
+    for one in lines:
+        times = (one.get("repeat") or [1])[0] * one.get("around", 1) * (2 if one.get("mirror") else 1)
+        name, each = one.get("name"), 1
+        if one["kind"] == "thing" and name in things and deep < 5:
+            if (name, deep) not in known:
+                known[name, deep] = amount(things[name]["parts"], things, deep + 1, known)
+            each = known[name, deep]
+        found += times * each
+    return found
+
+
 def understand(scene: dict, library: dict | None = None) -> tuple[dict, list[str]]:
     """The whole file, line by line. Also says what it couldn't read."""
     wrong: list[str] = []
@@ -442,6 +537,17 @@ def understand(scene: dict, library: dict | None = None) -> tuple[dict, list[str
             seen[base] = seen.get(base, 0) + 1
             thing["id"] = base if seen[base] == 1 else f"{base.partition('#')[0]}#{seen[base]}"
             standing.append(thing)
+        place = str(one.get("place") or "").lower().strip()
+        there = {thing["id"] for thing in standing if thing["kind"] != "label"}
+        there |= {thing.get("name") for thing in places.get(place, {}).get("parts", [])}
+        for thing in [thing for thing in standing if thing["kind"] == "label"]:
+            if scene.get("finish") != "case":
+                wrong.append(f"{where}: labels with a line are only for the dark look")
+            elif thing["on"] not in there:
+                wrong.append(f"{where}: the label {thing['say'][:20]} is on nothing that stands there")
+            else:
+                continue
+            standing.remove(thing)
         names = {thing["id"] for thing in standing}
         for thing in standing:
             if thing.get("in") and thing["in"][0] not in names - {thing["id"]}:
@@ -450,7 +556,21 @@ def understand(scene: dict, library: dict | None = None) -> tuple[dict, list[str
         look[0]["on"] = [name for name in look[0]["on"] if name in names]
         moves = [m for m in readable(one.get("moves"), move, MOST["moves"], where, wrong)
                  if m["id"] in names or m["id"] == "camera"]  # fmt: skip
-        place = str(one.get("place") or "").lower().strip()
+        fixed = {
+            thing["id"]: "is held, so whoever holds it has to move" for thing in standing if thing.get("in")
+        }
+        fixed |= {
+            thing["id"]: "is a label, it can't change" for thing in standing if thing["kind"] == "label"
+        }
+        for m in [m for m in moves if m["id"] in fixed and (m["do"] == "then" or "held" in fixed[m["id"]])]:
+            wrong.append(f"{where}: {m['id']} {fixed[m['id']]}")
+            moves.remove(m)
+        still = [thing for thing in standing if thing["kind"] == "label"]
+        still = [thing for thing in still if thing["id"] not in {m["id"] for m in moves}]
+        come = {m["id"]: m["to"] for m in moves if m["do"] in ("drops", "pops", "enters", "appears")}
+        for number, thing in enumerate(still):  # by itself, and not before the thing it is about
+            begins = max(0.12 + 0.1 * number, min(0.7, come.get(thing["on"], 0.0)))
+            moves.append(move(f"{thing['id']} appears from {begins:.2f}"))
         light = one.get("light") if one.get("light") in LIGHTS else places.get(place, {}).get("light", "day")
         shots.append(
             {"number": one.get("number"), "place": place if place in places else None, "light": light}
@@ -467,6 +587,18 @@ def ease(u: float) -> float:
     return u * u * (3 - 2 * u)
 
 
+def glide(u: float) -> float:
+    """Softer than ease: it doesn't even get faster suddenly."""
+    u = min(1.0, max(0.0, u))
+    return u * u * u * (u * (6 * u - 15) + 10)
+
+
+def soft_ends(part: float, length: float, most: float = 0.3) -> float:
+    """1 while something goes on, and softly from and to 0 at both ends."""
+    room = min(0.5, most / length)
+    return glide(part / room) * glide((1 - part) / room)
+
+
 def spring(u: float) -> float:
     """Goes a little too far and comes back."""
     if u <= 0:
@@ -477,14 +609,19 @@ def spring(u: float) -> float:
 
 
 STILL = {"by": (0.0, 0.0, 0.0), "grow": 1.0, "wide": 1.0, "tall": 1.0, "turn": 0.0, "lean": 0.0, "seen": 1.0, "side": 0.0,
-         "up": 0.0}  # fmt: skip
+         "up": 0.0, "nod": 0.0, "wave": 0.0}  # fmt: skip
 
 
-def state(moves: list[dict], name: str, u: float, seconds: float) -> dict:
+def state(
+    moves: list[dict], name: str, u: float, seconds: float, calm: bool = False, alive: bool = False
+) -> dict:
     """Where something is at one moment of its shot. `u` goes from 0 to 1, `seconds` is how long the shot is.
 
     by: meters away from its place. side and up: parts of the picture away from its place, for coming and going.
-    grow, wide, tall: how big. turn: degrees around its own middle. lean: degrees sideways. seen: 0 is invisible."""
+    grow, wide, tall: how big. turn: degrees around its own middle. lean: degrees sideways. seen: 0 is invisible.
+    nod: degrees the head goes down. wave: from -1 to 1, where a hand that waves is.
+    `calm` is for a look where nothing bounces or wobbles like a toy, and nothing begins or ends suddenly. Somebody
+    `alive` moves the head or the hand, and not the whole body."""
     now = dict(STILL)
     x, y, z = now["by"]
     clock = u * seconds
@@ -495,8 +632,10 @@ def state(moves: list[dict], name: str, u: float, seconds: float) -> dict:
         length = max(0.08, (ends - begins) * seconds)
         part = (clock - begins * seconds) / length
         inside = 0 <= part <= 1
-        p, do = ease(part), one["do"]
-        if do == "drops":
+        p, do = (glide if calm else ease)(part), one["do"]
+        if calm and do in QUIET:
+            quietly(now, do, part, length, alive, one["side"])
+        elif do == "drops":
             fall = min(1.0, max(0.0, part))
             now["up"] += 1.1 * (1 - fall * fall)
             if part > 1:
@@ -505,18 +644,20 @@ def state(moves: list[dict], name: str, u: float, seconds: float) -> dict:
                 now["tall"] *= 1 - dent
                 now["wide"] *= 1 + 0.6 * dent
         elif do in ("pops", "appears"):
-            grow = spring(part) if do == "pops" else 1.0
+            grow = (p if calm else spring(part)) if do == "pops" else 1.0
             now["grow"] *= max(0.001, grow)
             now["seen"] *= 1.0 if part > 0 else 0.0
         elif do == "vanishes":
             now["seen"] *= 1.0 if part < 0.5 else 0.0
         elif do in ("enters", "leaves"):
             far = (1 - p) if do == "enters" else p
+            if calm:  # it is on its way already outside of the picture, so only the end that we see is soft
+                far = min(1.0, max(0.0, 1 - part if do == "enters" else part)) ** 2.5
             if one["side"] in ("left", "right"):
                 now["side"] += (-1.1 if one["side"] == "left" else 1.1) * far
             else:
                 now["up"] += (1.1 if one["side"] == "up" else -1.1) * far
-            if inside:
+            if inside and not calm:
                 now["up"] += 0.012 * abs(math.sin(clock * 9))
                 now["lean"] += 3 * math.sin(clock * 9)
         elif do == "moves":
@@ -546,6 +687,114 @@ def state(moves: list[dict], name: str, u: float, seconds: float) -> dict:
             now["tall"] *= 1 + 0.012 * math.sin(clock * 15)
     now["by"] = (x, y, z)
     return now
+
+
+SLOW, QUICK, SETTLE = 0.85, 1.35, 0.7
+"""How fast somebody walks, in meters a second, and how long it takes to get going or to stand still."""
+
+
+def heading(moves: list[dict], one: dict) -> float | None:
+    """Which way somebody who walks has to look, in degrees, or nothing when the scene says it or they stay."""
+    if one.get("body") != "walks" or abs(one["turn"][2]) > 25:
+        return None
+    for move in moves:
+        if (
+            move["id"] == one["id"]
+            and move["do"] in ("enters", "leaves")
+            and move["side"] in ("left", "right")
+        ):
+            return 90.0 if (move["side"] == "left") == (move["do"] == "enters") else -90.0
+        if move["id"] == one["id"] and move["do"] == "moves" and math.hypot(*move["numbers"][:2]) > 0.05:
+            return math.degrees(math.atan2(move["numbers"][0], -([*move["numbers"], 0.0])[1]))
+    return None
+
+
+def gone(clock: float) -> float:
+    """How many seconds of walking somebody has behind them who begins to walk at 0. They get going softly."""
+    x = min(1.0, max(0.0, clock / SETTLE))
+    return SETTLE * (x**3 - x**4 / 2) + max(0.0, clock - SETTLE)
+
+
+def stroll(
+    moves: list[dict], name: str, clock: float, seconds: float, edges: dict[str, float]
+) -> tuple[float, list]:
+    """Where somebody is who really walks: meters to the right of their place, and meters in the room. Nobody runs
+    because a shot is short. When there is too little time they are on their way already when it begins, or still when
+    it ends. `edges` says how far away the left and the right end of the picture are, in meters."""
+    aside, by = 0.0, [0.0, 0.0, 0.0]
+    own = [one for one in moves if one["id"] == name]
+    stops = [one["from"] * seconds for one in own if one["do"] == "then"]
+    for one in own:
+        begins, ends = one["from"] * seconds, one["to"] * seconds
+        late = min([0.94 * seconds, *(stop for stop in stops if stop > begins + 0.3)])
+        way = -1 if one["side"] == "left" else 1
+        if one["do"] == "enters" and one["side"] in edges:
+            far = edges[one["side"]]
+            ends = max(ends, min(late, begins + far / QUICK + SETTLE / 2))
+            pace = min(QUICK, max(SLOW, far / max(0.2, ends - begins - SETTLE / 2)))
+            aside += way * pace * gone(ends - clock)
+        elif one["do"] == "leaves" and one["side"] in edges:
+            pace = min(QUICK, max(SLOW, edges[one["side"]] / max(0.2, ends - begins - SETTLE / 2)))
+            aside += way * pace * gone(clock - begins)
+        elif one["do"] == "moves":
+            numbers = ([*one["numbers"], 0.0, 0.0, 0.0])[:3]
+            ends = max(ends, min(late, begins + math.hypot(*numbers) / QUICK + SETTLE))
+            long = max(0.1, ends - begins)
+            whole = 2 * gone(long / 2)
+            part = gone(min(clock - begins, long / 2)) + gone(long / 2) - gone(min(long / 2, ends - clock))
+            by = [spot + number * min(1.0, max(0.0, part / whole)) for spot, number in zip(by, numbers)]
+    return aside, by
+
+
+QUIET = (
+    "drops",
+    "appears",
+    "vanishes",
+    "tips",
+    "shakes",
+    "hops",
+    "sways",
+    "waves",
+    "nods",
+    "floats",
+    "talks",
+)
+
+
+def quietly(now: dict, do: str, part: float, length: float, alive: bool, side: str) -> None:
+    """The same movements for a look like a film: every one of them begins and ends softly."""
+    since = part * length
+    going = soft_ends(part, length) if 0 < part < 1 else 0.0
+    if do == "drops":  # it comes from outside of the picture, so only the end has to be soft
+        now["up"] += 1.1 * (1 - min(1.0, max(0.0, part))) ** 3
+    elif do == "appears":
+        now["seen"] *= glide(since / max(length, 0.28))
+    elif do == "vanishes":
+        long = max(length, 0.2)
+        now["seen"] *= 1 - glide((since + long - length) / long)
+    elif do == "tips":
+        now["lean"] += (-82 if side == "left" else 82) * glide(max(0.0, part) ** 1.5)
+    elif do == "shakes":
+        now["side"] += going * (0.004 * math.sin(since * 31) + 0.002 * math.sin(since * 43))
+        now["lean"] += going * 1.0 * math.sin(since * 27)
+    elif do == "hops":
+        now["up"] += going * 0.03 * math.sin(since * 5) ** 2
+    elif do == "floats":
+        now["up"] += going * 0.014 * math.sin(since * 2.2)
+        now["lean"] += going * 1.4 * math.sin(since * 1.4)
+    elif alive and do == "waves":
+        now["wave"] += going * math.sin(since * 7)
+    elif alive and do in ("nods", "talks"):
+        slow, much = (6.0, 7.0) if do == "nods" else (4.3, 1.8)
+        now["nod"] += (
+            going
+            * much
+            * (0.5 - 0.5 * math.cos(since * slow) + (0.35 * math.sin(since * 7.1) if do == "talks" else 0))
+        )
+    else:
+        now["lean"] += (
+            going * (3.5 if do == "sways" else 2.0) * math.sin(since * (2.4 if do == "sways" else 5))
+        )
 
 
 def eye(moves: list[dict], u: float, seconds: float) -> dict:

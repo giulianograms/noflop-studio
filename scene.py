@@ -24,14 +24,10 @@ from mathutils import Euler, Vector
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import language  # noqa: E402
+from language import hexed  # noqa: E402
 
 PI = math.pi
 HEAD = 1.27  # where the middle of a head is, on somebody 1.7 tall
-
-
-def hexed(color: str) -> tuple[float, float, float]:
-    parts = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    return tuple(((x + 0.055) / 1.055) ** 2.4 if x > 0.04045 else x / 12.92 for x in parts)
 
 
 # ---------------------------------------------------------------- what things are made of
@@ -47,7 +43,14 @@ LOOKS = {
     "paper": (0.9, 0, 0, 0, 0.08, 90, 0.03),
     "cloth": (0.95, 0, 0, 0.6, 0.2, 110, 0.08),
     "clay": (0.7, 0, 0, 0.1, 0.55, 7, 0.08),
+    # these two are only used by case.py
+    "plain": (0.5, 0, 0, 0, 0.02, 60, 0.05),
+    "plaster": (0.85, 0, 0, 0, 0.12, 5, 0.12),
 }
+
+
+MOST_PIECES = 15_000
+"""Of one shot. The busiest ones have far fewer, and more of them would take Blender longer than anybody waits."""
 
 
 class Set:
@@ -61,6 +64,7 @@ class Set:
         self.now: list | None = None
         self.paint: list[str] = []
         self.says = ""
+        self.pieces = 0
         random.seed(7)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.scene = bpy.context.scene
@@ -77,10 +81,15 @@ class Set:
 
     # ------------------------------------------------------------ materials
 
-    def material(self, color: str, finish: str = "toy"):
+    def painted(self, color: str) -> str:
+        """The color itself. $1 is the first one the thing was painted with."""
         if color.startswith("$"):
             at = int(color[1]) - 1
-            color = self.paint[at] if at < len(self.paint) else "#C9BFA8"
+            return self.paint[at] if at < len(self.paint) else "#C9BFA8"
+        return color
+
+    def material(self, color: str, finish: str = "toy"):
+        color = self.painted(color)
         if self.all.get("finish") == "clay" and finish not in ("glow", "glass", "metal"):
             finish = "clay"
         key = (color, finish)
@@ -158,6 +167,9 @@ class Set:
     # ------------------------------------------------------------ shapes
 
     def add(self, name: str, data, material=None, parent=None, at=(0, 0, 0), turn=(0, 0, 0), size=(1, 1, 1)):
+        self.pieces += 1
+        if self.pieces > MOST_PIECES:
+            raise RuntimeError("too many pieces, repeats are inside other repeats")
         made = bpy.data.objects.new(name, data)
         self.scene.collection.objects.link(made)
         made.parent = parent
@@ -328,9 +340,15 @@ class Set:
             for spin in range(one.get("around", 1)):
                 angle = 360 * spin / one.get("around", 1)
                 hold = self.add("around", None, None, parent, turn=(0, 0, angle)) if angle else parent
+                if kind == "lamp":
+                    self.lamp(one, hold, at, one["turn"])
+                    continue
                 self.shape(one, hold, self.material(color, finish), at, one["turn"])
             if one.get("mirror"):
                 x, y, z = one["turn"]
+                if kind == "lamp":
+                    self.lamp(one, parent, (-at[0], at[1], at[2]), (x, -y, -z))
+                    continue
                 # What has points of its own goes to the other side point by point, or both would lie in the same spot.
                 other = (
                     one | {"points": [(-point[0], *point[1:]) for point in one["points"]]}
@@ -338,6 +356,15 @@ class Set:
                     else one
                 )
                 self.shape(other, parent, self.material(color, finish), (-at[0], at[1], at[2]), (x, -y, -z))
+
+    def lamp(self, one: dict, parent, at, turn) -> None:
+        """Light that comes out of a thing, for example under the shade of a lamp or out of a screen."""
+        data = bpy.data.lights.new("lamp", "SPOT" if one["down"] else "POINT")
+        data.energy, data.color = one["numbers"][0], hexed(self.painted(one.get("color", "#FFD9A0")))
+        data.shadow_soft_size = one["numbers"][1] if len(one["numbers"]) > 1 else 0.04
+        if one["down"]:
+            data.spot_size, data.spot_blend = math.radians(125), 0.6
+        self.add("lamp", data, None, parent, at, turn)
 
     def shape(self, one: dict, parent, material, at, turn) -> None:
         begun = len(self.now) if self.now is not None else 0
@@ -356,7 +383,7 @@ class Set:
         work.transform(stand)
         xs = [v.co.x for v in work.verts]
         if xs:
-            step = radius * math.radians(7)
+            step = max(radius * math.radians(7), (max(xs) - min(xs)) / 400)
             for k in range(math.ceil(min(xs) / step), math.floor(max(xs) / step) + 1):
                 everything = [*work.verts, *work.edges, *work.faces]
                 bmesh.ops.bisect_plane(
@@ -440,7 +467,7 @@ class Set:
         """Something that was built before, as one piece."""
         thing = self.all["things"][one["name"]]
         before = self.paint, self.says
-        own = one["paint"]
+        own = [self.painted(color) for color in one["paint"]]
         self.paint = [own[k] if k < len(own) else c for k, c in enumerate(thing["paint"])] or own
         self.says = one.get("says", "")
         count, *step = one.get("repeat") or [1, 0, 0, 0]
@@ -954,6 +981,7 @@ class Set:
         self.parts_of["place"], floor = self.now, False
         root = self.add("place", None)
         self.groups: list[tuple[str, list]] = []
+        self.placed: dict[str, list] = {}
         for one in found["parts"]:
             begun = len(self.now)
             if one["kind"] in ("room", "ground", "water"):
@@ -966,6 +994,7 @@ class Set:
                     if made.parent == root:
                         made.location += Vector((0.0007, -0.0013, 0.0009)) * len(self.groups)
                 self.groups.append(("part", self.now[begun:]))
+                self.placed.setdefault(one.get("name", ""), self.now[begun:])
         if not floor:  # like a sheet of paper in a photo studio, it bends up behind everything
             begun = len(self.now)
             line = (
@@ -1090,13 +1119,18 @@ class Set:
             root, self.now = self.roots[who], []
             spot = root.matrix_world.inverted() @ (hand.matrix_world.translation + Vector((0, -0.07, 0.02)))
             holder = self.whole(one | {"at": [spot[k] + one["at"][k] for k in range(3)]}, root)
+            self.grip(one, holder, hand)
             self.roots[one["id"]] = holder
             self.parts_of[who] += self.now
             self.now = None
 
+    def grip(self, one: dict, holder, hand) -> None:
+        """Toys stand on the hand. Other looks hold things the way they are really held."""
+
     def again(self, one: dict, words: str) -> None:
         """The same thing, standing there differently."""
         name = one["id"]
+        new = language.changed(one, words) | {"id": name}  # before anything is gone
         for held in self.shot["put"]:
             if (held.get("in") or [None])[0] == name:
                 self.roots.pop(held["id"], None)
@@ -1105,19 +1139,28 @@ class Set:
                 bpy.data.objects.remove(made)
             except ReferenceError:
                 continue  # it was already gone, the root is one of the parts
-        self.stand(language.changed(one, words) | {"id": name})
+        self.stand(new)
         self.give(name)
         bpy.context.view_layer.update()
         if hasattr(self, "crowd"):
             for made in self.parts_of[name]:
                 self.crowd.objects.link(made)
 
+    def parts(self, name: str) -> list:
+        """What a thing is made of. What somebody holds counts as a part of them, but the camera can still go there."""
+        if name in self.parts_of or name not in self.roots:
+            return self.parts_of.get(name, [])
+        return [*self.roots[name].children_recursive]
+
     def bounds(self, names: list[str]) -> list[Vector]:
         graph = bpy.context.evaluated_depsgraph_get()
         spots = []
         for name in names:
-            for made in self.parts_of.get(name, []):
-                if made.type in ("MESH", "CURVE", "FONT") and made.name.split(".")[0] not in ("sleeve",):
+            for made in self.parts(name):
+                if made.type in ("MESH", "CURVE", "FONT") and made.name.split(".")[0] not in (
+                    "sleeve",
+                    "contact",
+                ):
                     spots += corners(made, graph)
         return spots
 
@@ -1184,7 +1227,7 @@ class Set:
     def showing(self, names: list[str], spots: list[Vector], around: float, above: float) -> list[Vector]:
         """Only what can be seen from there. Somebody behind a counter is framed from the counter up."""
         graph = bpy.context.evaluated_depsgraph_get()
-        own = {made.name for name in names for made in self.parts_of.get(name, [])}
+        own = {made.name for name in names for made in self.parts(name)}
         hidden = {
             made.name
             for made in self.parts_of.get("place", [])
@@ -1195,7 +1238,7 @@ class Set:
         middle = sum(spots, Vector()) / len(spots)
         eye, found = middle + out * 30, []
         for name in names:
-            for made in self.parts_of.get(name, []):
+            for made in self.parts(name):
                 if made.type not in ("MESH", "CURVE", "FONT"):
                     continue
                 done = made.evaluated_get(graph)
@@ -1364,6 +1407,15 @@ def curved(points: list, steps: int = 8) -> list:
 # ---------------------------------------------------------------- drawing
 
 
+def built(scene: dict, shot: dict, wide: bool) -> Set:
+    """One shot in the look of its video."""
+    if scene.get("finish") != "case":
+        return Set(scene, shot, wide)
+    import case
+
+    return type("Dark", (case.Case, Set), {})(scene, shot, wide)
+
+
 def cleaner() -> bool:
     """Whether this Blender can take the noise out. The one from blender.org can, some others can't."""
     try:
@@ -1425,6 +1477,9 @@ class Layers:
         out.mkdir(parents=True, exist_ok=True)
         moving = [one["id"] for one in shot["moves"] if one["id"] != "camera"]
         self.movers = [one for one in shot["put"] if one["id"] in moving][:7]
+        self.calm: list[dict] = []  # people who stay where they are, see alive.py
+        self.shown: tuple | None = None
+        self.unseen: set[str] = set()  # drawn on its own, but it still stands there and throws its shadow
         self.eye = set_.eye
         turn = self.eye.rotation_euler.to_quaternion()
         self.right, self.up, self.back = (turn @ Vector(way) for way in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
@@ -1472,16 +1527,24 @@ class Layers:
         """Only `seen` is looked at. The rest still gives light and shadow, except what is `gone`."""
         wanted = {made.name for made in seen}
         out = {made.name for made in gone}
+        now = frozenset(wanted), frozenset(out), frozenset(self.unseen)
+        if now == self.shown:  # touching nothing saves Blender a lot of work
+            return
+        self.shown = now
         for made in self.set.scene.objects:
             if made.type in ("MESH", "CURVE", "FONT"):
                 made.hide_render = made.name in out
-                made.visible_camera = not wanted or made.name in wanted
+                made.visible_camera = (
+                    (not wanted or made.name in wanted)
+                    and made.name not in self.unseen
+                    and not made.get("unseen")
+                )
 
     def in_front(self, one: dict) -> list:
         """What stands between us and it, for example the counter somebody is behind."""
         set_, own = self.set, {made.name for made in self.set.parts_of[one["id"]]}
         graph = bpy.context.evaluated_depsgraph_get()
-        others = {thing["id"] for thing in self.movers}
+        others = {thing["id"] for thing in [*self.movers, *self.calm]}
         groups = [parts for kind, parts in set_.groups if kind == "part"]
         groups += [set_.parts_of[thing["id"]] for thing in self.shot["put"] if thing["id"] not in others]
         near = min((self.deep(spot) for spot in set_.bounds([one["id"]])), default=0)
@@ -1525,9 +1588,40 @@ class Layers:
 
     def cut(self, name: str, box, seen: list, gone: list) -> dict:
         self.show(seen, gone)
+        return self.picture(name, box)
+
+    def picture(self, name: str, box) -> dict:
         x, y = self.frame(box)
         write(self.set, self.out / f"{name}.png")
-        return {"file": f"{name}.png", "x": x, "y": y}
+        it = self.set.scene.render
+        wide = (it.border_max_x - it.border_min_x) * it.resolution_x
+        high = (it.border_max_y - it.border_min_y) * it.resolution_y
+        return {"file": f"{name}.png", "x": x, "y": y, "size": [round(wide), round(high)]}
+
+    def clear(self) -> None:
+        drawn(self.set, self.width, self.height, self.samples, clear=True)
+
+    def changes(self, name: str) -> list[dict]:
+        own = [move for move in self.shot["moves"] if move["id"] == name and move["do"] == "then"][:3]
+        return sorted(own, key=lambda move: move["from"])
+
+    def adds(self, look: dict, one: dict, file: str, how) -> None:
+        """What a picture of somebody gets on top, see alive.py. Toys stand still."""
+
+    def again(self, one: dict, change: dict) -> bool:
+        try:
+            self.shown = None
+            self.set.again(one, change["words"])
+        except (language.Unclear, KeyError) as problem:
+            print("NOTE", f"shot {self.shot['number']}: {one['id']} then: {problem}")
+            return False
+        return True
+
+    def after(self, one: dict, change: dict, file: str, how) -> list[dict]:
+        """What it looks like from that moment on."""
+        if not self.again(one, change):
+            return []
+        return [how(file, self.box_of(one["id"])) | {"from": change["from"]}]
 
     def draw(self) -> dict:
         set_ = self.set
@@ -1537,12 +1631,18 @@ class Layers:
         self.frame()
         write(set_, self.out / "base.png")
         found = [{"file": "base.png", "kind": "base", "deep": 1.12}]
-        order = sorted(
-            self.movers, key=lambda one: -self.deep(self.set.roots[one["id"]].matrix_world.translation)
+        moving = {made.name for parts in everything.values() for made in parts}
+        found[0]["people"] = self.people([made for made in set_.scene.objects if made.name not in moving])
+        order = sorted(  # from the back to the front, and labels lie on top of everything
+            [*self.movers, *self.calm],
+            key=lambda one: (
+                one["kind"] == "label",
+                -self.deep(self.set.roots[one["id"]].matrix_world.translation),
+            ),
         )
         for one in order:
             try:
-                found += self.mover(one, everything)
+                found += self.piece(one, everything)
             except ValueError as problem:
                 print("NOTE", f"shot {self.shot['number']}: {one['id']}: {problem}")
         moves = [move for move in self.shot["moves"] if move["do"] != "then"]
@@ -1551,21 +1651,45 @@ class Layers:
             "width": self.width,
             "height": self.height,
             "far": 1.0,
+            "finish": set_.all.get("finish") or "toy",
             "layers": found,
             "moves": moves,
         }
+
+    def piece(self, one: dict, everything: dict) -> list[dict]:
+        return self.mover(one, everything)
+
+    def people(self, parts: list) -> list:
+        """The head and the whole body of everybody whose head is in the picture. A closer view keeps the heads on.
+        Only the dark look has figures with a skull, the toys are looked after by their size."""
+        found = []
+        for skull in [made for made in parts if made.name.partition(".")[0] == "skull"]:
+            body = [made for made in skull.parent.children if made.type == "MESH"]
+            head = [made for made in body if made.name.partition(".")[0] in ("skull", "hair")]
+            both = []
+            for own in (head, body):
+                spots = [self.seen(made.matrix_world @ Vector(at)) for made in own for at in made.bound_box]
+                across, down = [x for x, _ in spots], [y for _, y in spots]
+                both.append([min(across), min(down), max(across), max(down)])
+            if both[0][1] > -0.02 * self.long and both[0][2] > 0 and both[0][0] < self.width:
+                found.append(both)
+        return found
 
     def mover(self, one: dict, everything: dict) -> list[dict]:
         set_, name = self.set, one["id"]
         file = name.replace("#", "-")
         others = [made for other, parts in everything.items() if other != name for made in parts]
-        front, box = self.in_front(one), self.box_of(name)
+        front, box = [] if one["kind"] == "label" else self.in_front(one), self.box_of(name)
         root = set_.roots[name].matrix_world.translation.copy()
         spots = set_.bounds([name])
         middle = Vector([(min(s[k] for s in spots) + max(s[k] for s in spots)) / 2 for k in range(3)])
-        drawn(set_, self.width, self.height, self.samples, clear=True)
         without = [*others, *front]  # a counter somebody stands behind would put the lower half in the dark
-        layer = self.cut(file, box, set_.parts_of[name], without) | {
+
+        def how(file: str, box) -> dict:
+            self.clear()
+            return self.cut(file, box, set_.parts_of[name], without)
+
+        layer = how(file, box) | {
             "id": name,
             "foot": self.seen(root),
             "middle": self.seen(middle),
@@ -1576,9 +1700,13 @@ class Layers:
             "back": list(self.back),
             "shadow": None,
             "poses": [],
+            "people": self.people(set_.parts_of[name]),
         }
+        self.adds(layer, one, file, how)
+        if one["kind"] == "label":  # a closer view shows all of it or nothing
+            layer["words"], layer["label"] = [list(self.box_of(name, 0.0))], True
         drawn(set_, self.width, self.height, self.samples)
-        if one["kind"] != "hand":
+        if one["kind"] not in ("hand", "label"):
             layer["shadow"] = self.shadow(file, name, others)
         found = [layer]
         if front:
@@ -1597,17 +1725,9 @@ class Layers:
                 self.cut(f"{file}-front", box, front, [*others, *set_.parts_of[name]])
                 | {"kind": "front", "deep": 1.12}
             )
-        changes = [move for move in self.shot["moves"] if move["id"] == name and move["do"] == "then"][:3]
-        drawn(set_, self.width, self.height, self.samples, clear=True)
-        for number, change in enumerate(sorted(changes, key=lambda move: move["from"]), 2):
-            try:
-                set_.again(one, change["words"])
-            except (language.Unclear, KeyError) as problem:
-                print("NOTE", f"shot {self.shot['number']}: {name} then: {problem}")
-                continue
+        for number, change in enumerate(self.changes(name), 2):
+            layer["poses"] += self.after(one, change, f"{file}-{number}", how)
             everything[name] = set_.parts_of[name]
-            pose = self.cut(f"{file}-{number}", self.box_of(name), set_.parts_of[name], without)
-            layer["poses"].append(pose | {"from": change["from"]})
         return found
 
     def shadow(self, file: str, name: str, others: list) -> dict | None:
@@ -1636,6 +1756,18 @@ class Layers:
         made[..., 3] = dark[top:low, left:right]
         save(made, target)
         return {"file": target.name, "x": int(left * 2), "y": int(top * 2), "scale": 2}
+
+
+def layers_of(
+    scene: dict, shot: dict, wide: bool, folder: Path, size: tuple[int, int], samples: int
+) -> Layers:
+    """Toys are slid around like on a table. In the dark look people breathe and move their hands."""
+    kind = Layers
+    if scene.get("finish") == "case":
+        import alive
+
+        kind = type("Alive", (alive.Living, Layers), {})
+    return kind(built(scene, shot, wide), shot, folder, *size, samples)
 
 
 def around_each(what, reach: int, how):
@@ -1687,7 +1819,8 @@ def picture_size(words: str, wide: bool) -> tuple[int, int]:
 def main(words: list[str]) -> None:
     source, command, *rest = words
     raw = json.loads(Path(source).read_text("utf-8"))
-    library = json.loads((HERE / "library.json").read_text("utf-8"))
+    ready = "case_library.json" if raw.get("finish") == "case" else "library.json"
+    library = json.loads((HERE / ready).read_text("utf-8"))
     scene, wrong = language.understand(raw, library)
     for line in wrong:
         print("NOTE", line)
@@ -1699,12 +1832,12 @@ def main(words: list[str]) -> None:
     shots = [one for one in scene["shots"] if not only or str(one["number"]) in only]
     if command == "still":
         shot = next(one for one in scene["shots"] if str(one["number"]) == rest[0])
-        still(Set(scene, shot, wide), Path(rest[1]).resolve(), width, height, samples)
+        still(built(scene, shot, wide), Path(rest[1]).resolve(), width, height, samples)
     elif command == "layers":
         for shot in shots:
             folder = Path(rest[0]).resolve() / f"shot-{shot['number']}"
             try:
-                found = Layers(Set(scene, shot, wide), shot, folder, width, height, samples).draw()
+                found = layers_of(scene, shot, wide, folder, (width, height), samples).draw()
             except Exception as problem:  # noqa: BLE001 - one shot that fails leaves the others alone
                 print("FAILED", shot["number"], type(problem).__name__, problem)
                 continue
@@ -1712,7 +1845,7 @@ def main(words: list[str]) -> None:
             print("DONE", shot["number"], flush=True)
     elif command == "save":
         shot = next(one for one in scene["shots"] if len(rest) < 2 or str(one["number"]) == rest[1])
-        Set(scene, shot, wide)
+        built(scene, shot, wide)
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(rest[0]).resolve()))
     else:
         raise SystemExit("still, layers or save")

@@ -23,6 +23,16 @@ It knows from the scene if a look is built in 3D with Blender or drawn flat. `st
 "moves": ["bee enters left from 0 to 0.4", "keeper shakes from 0.5 to 1"]
 ```
 
+When the scene says `"finish": "case"`, it is the dark look with life-size figures that glow in one color. Its ready things are the names in `STUDIO/case_library.json`, everything has its real size, and it knows a few more words:
+
+```
+"parts": ["person color #F2C14E hair bun"], "parts": ["person color #FF4A3A hood code"]
+"put": ["desk at 0 0 0", "chair at 0 0.62 0", "dana at 0 0.54 0 sits left type right type looks down", "keyboard at 0 0.04 0.75 turn 180"]
+"put": ["phone in dana left", "hand right point at 0 -0.1 0.78 color #FF4A3A", "label \"3 CLICKS\" \"on a Tuesday\" on laptop left"]
+```
+
+People breathe, type and walk by themselves, and a new pose goes over softly. A keyboard stands half a meter in front of whoever types, so their hands reach it.
+
 A flat look is written as small drawings instead. The top of `STUDIO/flat.py` says what they can use, and the ready ones are in `STUDIO/flat_library.json`. The moves are the same.
 
 Copy `scene.json` before you change it. If a shot needs something these words can't do, `python3 STUDIO/tools/film.py blend 3 shot-3.blend` saves shot 3 as a normal Blender file. Finish it there or with a script of your own, and put that shot in with FFmpeg.

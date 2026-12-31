@@ -31,7 +31,7 @@ A video you make with them is yours. Their licenses are about the programs, not 
 - Address: https://projects.blender.org/blender/blender
 - Home: https://www.blender.org
 - For: Builds the 3D world of your video, moves the camera and renders every frame. What you make with it is yours.
-- Looks: cinema, cartoon, stop_motion, documentary, speed_ramp, split_report, spotlight, situation_room, walkthrough, to_camera, match_cut, old_tape, flash_cuts, time_lapse, none
+- Looks: cinema, cartoon, stop_motion, documentary, speed_ramp, split_report, spotlight, situation_room, case_file, walkthrough, to_camera, match_cut, old_tape, flash_cuts, time_lapse, none
 
 ### resvg
 
@@ -122,6 +122,7 @@ A video you make with them is yours. Their licenses are about the programs, not 
 - Anton: SIL Open Font License 1.1, https://github.com/googlefonts/AntonFont, full text in `fonts/licenses/OFL_Anton.txt`
 - Caveat Bold: SIL Open Font License 1.1, https://github.com/googlefonts/caveat, full text in `fonts/licenses/OFL_Caveat.txt`
 - DM Mono Medium: SIL Open Font License 1.1, https://github.com/googlefonts/dm-mono, full text in `fonts/licenses/OFL_DMMono.txt`
+- Inter Regular: SIL Open Font License 1.1, https://github.com/rsms/inter, full text in `fonts/licenses/OFL_Inter.txt`
 - Space Grotesk Bold: SIL Open Font License 1.1, https://github.com/floriankarsten/space-grotesk, full text in `fonts/licenses/OFL_SpaceGrotesk.txt`
 - KenPixel by Kenney: CC0 1.0, https://www.kenney.nl, see `fonts/licenses/kenpixel.txt`
 
@@ -131,7 +132,7 @@ A video you make with them is yours. Their licenses are about the programs, not 
 - License: Public domain
 - Address: https://github.com/nvkelso/natural-earth-vector
 
-The small drawings in `flat_library.json` and the things in `library.json` are our own.
+The small drawings in `flat_library.json` the things in `library.json` and `case_library.json`, and the figures that `figure.py` builds are our own.
 
 ## Notes
 

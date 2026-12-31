@@ -23,7 +23,7 @@ import tempfile
 import zlib
 from functools import lru_cache
 from pathlib import Path
-from xml.etree import ElementTree  # noqa: S405 - only after declarations and entities were refused, see read()
+from xml.etree import ElementTree  # noqa: S405 - only after declarations and entities were refused, see language.read()
 
 import cv2
 import numpy
@@ -38,7 +38,7 @@ except ImportError:  # inside the NoFlop server it is part of a package
 
 Element = ElementTree.Element
 MOST = {
-    "letters": 120_000,
+    "letters": language.LETTERS,
     "elements": 2500,
     "depth": 14,
     "pieces": 90,
@@ -163,8 +163,7 @@ flat_cartoon: a full scene with people who act. receipts: papers on a table, one
 pins and names in a layer. pixel_game: big simple shapes, a ground, a hero, a score line, pixel letters."""
 
 
-class Unclear(ValueError):
-    """What is wrong with a drawing, in words that help whoever made it."""
+Unclear, read = language.Unclear, language.read
 
 
 def for_the_ai() -> str:
@@ -260,30 +259,6 @@ def quoted(words: str) -> str:
 # ---------------------------------------------------------------- reading a drawing safely
 
 
-def read(fragment: object, most: int = MOST["letters"]) -> Element:
-    """Plain shapes only. No declarations, no entities, nothing that points outside."""
-    text = str(fragment or "")
-    if len(text) > most:
-        raise Unclear("the drawing is too long")
-    text = re.sub(r"<!--.*?-->|<\?xml[^>]*\?>", "", text, flags=re.S)
-    if "<!" in text or "<?" in text:
-        raise Unclear("only plain SVG shapes are read")
-    text = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d{1,6}|#x[0-9a-fA-F]{1,5});)(\w{2,12};)?", named, text)
-    try:
-        return ElementTree.fromstring(f'<g xmlns:xlink="link">{text}</g>')  # noqa: S314 - nothing to expand is left
-    except ElementTree.ParseError as problem:
-        raise Unclear(f"this is not complete SVG: {problem}") from None
-
-
-def named(found: re.Match) -> str:
-    known = html.unescape(found.group(0)) if found.group(1) else "&"
-    return (
-        known
-        if known != found.group(0) and "&" not in known and "<" not in known
-        else "&amp;" + (found.group(1) or "")
-    )
-
-
 def matrix(transform: str) -> numpy.ndarray:
     made = numpy.eye(3)
     for name, inside in re.findall(r"(\w+)\(([^)]*)\)", transform or ""):
@@ -320,8 +295,8 @@ class Drawing:
         self.patterns: dict[str, str] = {}
         try:
             self.define(read(scene.get("defs")))
-        except Unclear as problem:
-            self.note(f"defs: {problem}")
+        except Exception as problem:  # noqa: BLE001 - the shots can do without
+            self.note(f"defs: {told(problem)}")
 
     def note(self, words: str) -> None:
         words = f"{self.where}: {words}" if self.where else words
@@ -2054,8 +2029,8 @@ def layers(
         draw = Shot(drawing, shot, width, height)
         try:
             base = draw.base()
-        except Unclear as problem:
-            drawing.note(f"back: {problem}")
+        except Exception as problem:  # noqa: BLE001 - a plain back is better than no shot
+            drawing.note(f"back: {told(problem)}")
             draw = Shot(drawing, dict(shot, back=drawing.paper), width, height)
             base = draw.base()
         write(folder / "base.png", base)
@@ -2122,13 +2097,22 @@ def layers(
     return drawing.notes
 
 
+def told(problem: Exception) -> str:
+    """A width of zero or an empty list of values is a slip as well, only one that nobody expected here."""
+    return (
+        str(problem)
+        if isinstance(problem, Unclear)
+        else "it can't be drawn like this, check its sizes and values"
+    )
+
+
 def attempt(
     draw: Shot, one: dict, number: int, name: str, drawing: Drawing
 ) -> tuple[numpy.ndarray, int, int] | None:
     try:
         made = draw.layer(one, number)
-    except Unclear as problem:
-        drawing.note(f"{name}: {problem}")
+    except Exception as problem:  # noqa: BLE001 - one layer that can't be drawn leaves the others alone
+        drawing.note(f"{name}: {told(problem)}")
         return None
     if made is None:
         drawing.note(f"{name}: there is nothing to see")

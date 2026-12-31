@@ -31,6 +31,130 @@ except ImportError:  # inside the NoFlop server it is part of a package
 
 CLOSEST, LEAST = 1.6, 1.34
 """How much closer a cut goes at most, and what is still too little to look like another picture."""
+FADE = 0.24
+"""So many seconds a thing in the dark look takes to become another one, for example a key that turns red."""
+PRESS = 0.3
+"""How long a finger takes to go down on a key."""
+
+
+class Night:
+    """What a camera does with a dark room: bright things glow a little, the corners fall off, and there is fine grain.
+    Without the grain a dark wall would get stripes."""
+
+    def __init__(self, width: int, height: int) -> None:
+        self.long = max(width, height)
+        x, y = numpy.meshgrid(numpy.linspace(-1, 1, width), numpy.linspace(-1, 1, height))
+        self.corners = (1 - 0.3 * numpy.clip((x * x + y * y - 0.55) / 1.45, 0, 1))[..., None].astype(
+            numpy.float32
+        )
+        dice = numpy.random.default_rng(3)
+        self.grain = [dice.normal(0, 1.7, (height, width, 1)).astype(numpy.float32) for _ in range(5)]
+
+    def over(self, made: numpy.ndarray, u: float) -> numpy.ndarray:
+        high, wide = made.shape[:2]
+        small = cv2.resize(made, (max(2, wide // 6), max(2, high // 6)), interpolation=cv2.INTER_AREA)
+        bright = numpy.clip(small.max(axis=2, keepdims=True) - 105, 0, 150) / 150
+        light = small * bright
+        near, far = (cv2.GaussianBlur(light, (0, 0), self.long / 6 * part) for part in (0.006, 0.026))
+        glow = cv2.resize(near * 0.3 + far * 0.45, (wide, high), interpolation=cv2.INTER_LINEAR)
+        made = 255 - (255 - numpy.clip(made, 0, 255)) * (1 - numpy.clip(glow, 0, 255) / 255)
+        return made * self.corners + self.grain[int(u * 997) % len(self.grain)]
+
+
+class Life:
+    """How far every spot of a picture goes when somebody breathes, looks around a little or nods."""
+
+    def __init__(self, source: Path, about: dict, size: tuple[int, int]) -> None:
+        with numpy.load(source) as saved:
+            total, count = saved["total"], saved["count"]
+        high, wide, modes, _ = total.shape
+        total = total.reshape(high, wide, -1)
+        # Next to somebody, and where they are hidden, it goes on like the closest spot that is known.
+        made, sure = numpy.zeros_like(total), numpy.zeros((high, wide, 1), numpy.float32)
+        for reach in (0.8, 1.8, 4.0, 9.0, 24.0):
+            own = blurred(count, reach)[..., None]
+            value = blurred(total, reach).reshape(total.shape) / numpy.maximum(own, 1e-6)
+            share = (1 - sure) * numpy.clip(own * 6, 0, 1)
+            made, sure = made + value * share, sure + share
+        self.ways = blurred(made, 0.7).reshape(high, wide, modes, 2)
+        self.step, self.beats, self.names = about["step"], about["beats"], about["modes"]
+        self.size = size
+        x, y = numpy.meshgrid(
+            numpy.arange(size[1], dtype=numpy.float32), numpy.arange(size[0], dtype=numpy.float32)
+        )
+        self.x, self.y = x, y
+        # The net stands on every so many dots, and between them it is a straight line.
+        self.net = (x / self.step, y / self.step)
+
+    def amounts(self, clock: float, nod: float) -> numpy.ndarray:
+        found = [
+            sum(much * math.sin(2 * math.pi * clock / long + late) for much, long, late in beat)
+            for beat in self.beats
+        ]
+        for k in range(len(found)):
+            if self.names[k % len(self.names)] == "nod":
+                found[k] += nod
+        return numpy.array(found, numpy.float32)
+
+    def bent(self, picture: numpy.ndarray, clock: float, nod: float) -> numpy.ndarray:
+        ways = numpy.tensordot(self.ways, self.amounts(clock, nod), axes=([2], [0]))
+        ways = cv2.remap(ways, *self.net, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        return cv2.remap(
+            picture,
+            self.x - ways[..., 0],
+            self.y - ways[..., 1],
+            cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_CONSTANT,
+        ).clip(0, 255)
+
+    def at(self, spot, clock: float, nod: float) -> numpy.ndarray:
+        """How far one spot goes."""
+        ways = numpy.tensordot(self.ways, self.amounts(clock, nod), axes=([2], [0]))
+        spot = numpy.array([[spot]], numpy.float32) / self.step
+        return cv2.remap(ways, spot, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[0, 0]
+
+
+def blurred(what: numpy.ndarray, reach: float) -> numpy.ndarray:
+    """OpenCV takes four at a time at most in some versions, so one after the other."""
+    if what.ndim == 2:
+        return cv2.GaussianBlur(what, (0, 0), reach, borderType=cv2.BORDER_REPLICATE)
+    return numpy.stack([blurred(what[..., k], reach) for k in range(what.shape[2])], -1)
+
+
+def mixed(one: dict, two: dict, part: float) -> dict:
+    """Two pictures of the same thing, one fading into the other."""
+    if part <= 0 or one is two:
+        return one
+    ends = [
+        (a["x"], a["y"], a["x"] + a["picture"].shape[1], a["y"] + a["picture"].shape[0]) for a in (one, two)
+    ]
+    left, top = (min(end[k] for end in ends) for k in (0, 1))
+    right, low = (max(end[k] for end in ends) for k in (2, 3))
+    made = numpy.zeros((low - top, right - left, 4), numpy.float32)
+    for piece, share, end in zip((one, two), (1 - part, part), ends):
+        spot = made[end[1] - top : end[3] - top, end[0] - left : end[2] - left]
+        cv2.scaleAdd(piece["picture"], share, spot, spot)
+    return two | {"picture": made, "x": left, "y": top}
+
+
+def patched(look: dict, one: dict, two: dict, part: float) -> numpy.ndarray:
+    """A small piece of the picture, between two steps of a movement. Its edge is soft."""
+    made = look["picture"].copy()
+    high, wide = one["picture"].shape[:2]
+    left, top = one["x"] - look["x"], one["y"] - look["y"]
+    a, b = max(0, -left), max(0, -top)
+    c, d = min(wide, made.shape[1] - left), min(high, made.shape[0] - top)
+    if c - a < 2 or d - b < 2:
+        return made
+    piece = cv2.addWeighted(one["picture"], 1 - part, two["picture"], part, 0)[b:d, a:c]
+    edge = numpy.minimum.outer(
+        numpy.minimum(numpy.arange(d - b), numpy.arange(d - b)[::-1]),
+        numpy.minimum(numpy.arange(c - a), numpy.arange(c - a)[::-1]),
+    )
+    soft = numpy.clip(edge / 5, 0, 1)[..., None].astype(numpy.float32)
+    spot = made[top + b : top + d, left + a : left + c]
+    spot += (piece - spot) * soft
+    return made
 
 
 class Shot:
@@ -45,11 +169,13 @@ class Shot:
             kind = one.get("kind", "mover")
             ready = dict(one, kind=kind, looks=[self.read(folder, one, kind == "base") | {"from": -1.0}])
             ready["looks"] += [
-                self.read(folder, pose) | {"from": pose["from"]} for pose in one.get("poses") or []
+                self.read(folder, pose) | {"from": pose["from"], "after": pose.get("after", 0.0)}
+                for pose in one.get("poses") or []
             ]
             ready["dark"] = self.read(folder, one["shadow"]) if one.get("shadow") else None
             self.layers.append(ready)
         self.views = [(0.0, numpy.eye(3))]
+        self.film_look = Night(self.width, self.height) if self.about.get("finish") == "case" else None
 
     def read(self, folder: Path, one: dict, solid: bool = False) -> dict:
         picture = cv2.imread(
@@ -62,7 +188,15 @@ class Shot:
             if picture.shape[2] == 3:
                 picture = numpy.dstack([picture, numpy.full(picture.shape[:2], 255, numpy.float32)])
             picture[..., :3] *= picture[..., 3:] / 255
-        return {"picture": picture, "x": one.get("x", 0), "y": one.get("y", 0), "scale": one.get("scale", 1)}
+        look = {"picture": picture, "x": one.get("x", 0), "y": one.get("y", 0), "scale": one.get("scale", 1)}
+        if one.get("life"):
+            look["life"] = Life(folder / Path(one["life"]["file"]).name, one["life"], picture.shape[:2])
+        if one.get("loops"):
+            look["loops"] = [
+                loop | {"pictures": [self.read(folder, step) for step in loop["pictures"]]}
+                for loop in one["loops"]
+            ]
+        return look | {"points": one.get("points") or {}}
 
     def frame(self, u: float, seconds: float) -> numpy.ndarray:
         """The picture at one moment, u from 0 to 1."""
@@ -89,36 +223,158 @@ class Shot:
             if one["kind"] == "front":
                 self.lay(made, one["looks"][0], whole)
                 continue
-            now = language.state(self.moves, one["id"], u, seconds)
+            now = self.now(one, u, seconds)
             if now["seen"] <= 0.004:
                 continue
-            by, meter = now["by"], one.get("meter", self.width / 3)
-            right, up = one.get("right", [1, 0, 0]), one.get("up", [0, 0, 1])
-            aside = sum(a * b for a, b in zip(by, right)) * meter + now["side"] * self.width
-            higher = sum(a * b for a, b in zip(by, up)) * meter + now["up"] * self.height
-            grow = now["grow"]
-            if one.get("back"):  # going away makes it smaller
-                away = -sum(a * b for a, b in zip(by, one["back"])) * meter / self.long
-                grow *= 1 / max(0.2, 1 + away * 0.72 / 1)
-            wide = grow * now["wide"] * self.turned(now["turn"])
+            own, (aside, higher, grow) = self.place(one, now)
             if one["dark"] is not None:
                 lifted = min(1.0, max(0.0, now["up"] * 2.2))
                 small = max(0.02, grow * (1 - 0.35 * lifted))
-                own = self.around(
+                under = self.around(
                     one["foot"], small, small, 0.0, numpy.array([aside, -(higher - now["up"] * self.height)])
                 )
-                self.lay(made, one["dark"], whole @ own, now["seen"] * (1 - 0.92 * lifted))
+                self.lay(made, one["dark"], whole @ under, now["seen"] * (1 - 0.92 * lifted))
+            if self.film_look:
+                self.lay(made, self.worn(one, now, u, seconds), whole @ own, now["seen"])
+                continue
             look = self.look(one, u)
             hop = self.just(one["looks"], look, u, seconds)
             own = self.around(
                 one["foot"],
-                wide * (2 - hop),
+                grow * now["wide"] * self.turned(now["turn"]) * (2 - hop),
                 grow * now["tall"] * hop,
                 now["lean"],
                 numpy.array([aside, -higher]),
             )
             self.lay(made, look, whole @ own, now["seen"])
+        if self.film_look:
+            made = self.film_look.over(made, u)
         return numpy.clip(made, 0, 255).astype(numpy.uint8)
+
+    def now(self, one: dict, u: float, seconds: float) -> dict:
+        """Where a piece is at this moment."""
+        alive, moves = bool(one["looks"][0].get("life")), self.moves
+        walks = any(loop["kind"] == "walk" for loop in one["looks"][0].get("loops") or [])
+        if walks:  # in real steps, and as fast as a person does
+            moves = [move for move in moves if move["id"] != one["id"] or not self.on_foot(move)]
+        now = language.state(moves, one["id"], u, seconds, bool(self.film_look), alive)
+        if walks:
+            own = [move for move in self.moves if self.on_foot(move) or move["do"] == "then"]
+            middle, half = one["foot"][0], 0.45 * one["meter"]
+            edges = {
+                "left": (middle + half) / one["meter"],
+                "right": (self.width - middle + half) / one["meter"],
+            }
+            aside, by = language.stroll(own, one["id"], u * seconds, seconds, edges)
+            now["side"] += aside * one["meter"] / self.width
+            now["by"] = tuple(a + b for a, b in zip(now["by"], by))
+        return now
+
+    @staticmethod
+    def on_foot(move: dict) -> bool:
+        return (
+            move["do"] == "moves" or move["do"] in ("enters", "leaves") and move["side"] in ("left", "right")
+        )
+
+    def place(self, one: dict, now: dict) -> tuple[numpy.ndarray, tuple[float, float, float]]:
+        by, meter = now["by"], one.get("meter", self.width / 3)
+        right, up = one.get("right", [1, 0, 0]), one.get("up", [0, 0, 1])
+        aside = sum(a * b for a, b in zip(by, right)) * meter + now["side"] * self.width
+        higher = sum(a * b for a, b in zip(by, up)) * meter + now["up"] * self.height
+        grow = now["grow"]
+        if one.get("back"):  # going away makes it smaller
+            away = -sum(a * b for a, b in zip(by, one["back"])) * meter / self.long
+            grow *= 1 / max(0.2, 1 + away * 0.72 / 1)
+        wide = grow * now["wide"] * self.turned(now["turn"])
+        how = self.around(one["foot"], wide, grow * now["tall"], now["lean"], numpy.array([aside, -higher]))
+        return how, (aside, higher, grow)
+
+    # ---------------------------------------------------------------- people who are alive
+
+    def steps(self, one: dict, u: float, seconds: float) -> tuple[dict, dict, float]:
+        """The picture it was, the picture it becomes, and how far it is on the way."""
+        looks, clock = one["looks"], u * seconds
+        begins = [-1.0]
+        for look in looks[1:]:
+            start = look["from"] * seconds
+            last = max(pose["after"] for pose in looks[1:] if pose["from"] == look["from"])
+            quick = (
+                min(1.0, max(0.1, seconds - start - 0.05) / last) if last else 1.0
+            )  # it still has to fit in
+            begins.append(start + look["after"] * quick)
+        at = max(k for k, begin in enumerate(begins) if begin <= clock + 1e-6)
+        if at + 1 < len(looks) and looks[at + 1]["after"]:
+            start = looks[at + 1]["from"] * seconds
+            begin = max(begins[at], start)
+            if clock >= start:
+                return looks[at], looks[at + 1], (clock - begin) / max(1e-6, begins[at + 1] - begin)
+        if at and not looks[at]["after"]:  # a thing that is suddenly another one
+            return looks[at - 1], looks[at], float(language.glide((clock - begins[at]) / FADE))
+        return looks[at], looks[at], 1.0
+
+    def worn(self, one: dict, now: dict, u: float, seconds: float) -> dict:
+        """The picture at this moment: breathing, typing, or on its way to another pose."""
+        old, new, part = self.steps(one, u, seconds)
+        if part >= 1 or old is new:
+            return self.lively(one, new, now, u, seconds)
+        if part <= 0:
+            return self.lively(one, old, now, u, seconds)
+        return mixed(self.lively(one, old, now, u, seconds), self.lively(one, new, now, u, seconds), part)
+
+    def lively(self, one: dict, look: dict, now: dict, u: float, seconds: float) -> dict:
+        look = dict(look)
+        for loop in look.get("loops") or []:
+            first, second, part = self.turn_of(one, loop, now, u, seconds)
+            if loop["kind"] in ("walk", "press"):
+                look |= mixed(loop["pictures"][first], loop["pictures"][second], part)
+            else:
+                look["picture"] = patched(look, loop["pictures"][first], loop["pictures"][second], part)
+        if look.get("life"):
+            look["picture"] = look["life"].bent(look["picture"], u * seconds, now["nod"])
+        return look
+
+    def turn_of(self, one: dict, loop: dict, now: dict, u: float, seconds: float) -> tuple[int, int, float]:
+        """Which two pictures of a movement this moment lies between."""
+        many, clock = len(loop["pictures"]), u * seconds
+        if loop["kind"] == "type":
+            at = clock / loop["seconds"] % 1 * many
+        elif loop["kind"] == "walk":  # the feet go as far as they do, and at the end both stand on the floor
+            end = self.now(one, 1.0, seconds)
+            way = math.dist([*now["by"], now["side"] * self.width / one["meter"]],
+                            [*end["by"], end["side"] * self.width / one["meter"]])  # fmt: skip
+            leaves = any(move["id"] == one["id"] and move["do"] == "leaves" for move in self.moves)
+            at = ((way if leaves else -way) / loop["meters"] + 0.05) % 1 * many
+        elif loop["kind"] == "wave":
+            at = min(many - 1.001, max(0.0, (now["wave"] + 1) / 2 * (many - 1)))
+        else:
+            comes = max(
+                move["to"] for move in self.moves if move["id"] == one["id"] and move["do"] == "enters"
+            )
+            at = min(
+                many - 1.001, float(language.glide((clock - comes * seconds + 0.12) / PRESS)) * (many - 1)
+            )
+        first = int(at) % many
+        return first, (first + 1) % many, at - int(at)
+
+    def where(self, name: str, part: str, u: float, seconds: float) -> tuple[float, float]:
+        """Where somebody's head or hand is in the finished picture, without the camera. To measure how softly it
+        moves."""
+        one = next(layer for layer in self.layers if layer.get("id") == name)
+        now = self.now(one, u, seconds)
+        old, new, share = self.steps(one, u, seconds)
+        spots = []
+        for look in (old, new):
+            spot = numpy.array(look["points"][part], float)
+            for loop in look.get("loops") or []:
+                first, second, mix = self.turn_of(one, loop, now, u, seconds)
+                a, b = (numpy.array(loop["pictures"][k]["points"][part], float) for k in (first, second))
+                spot = a + (b - a) * mix
+            if look.get("life"):
+                spot = spot + look["life"].at(spot - (look["x"], look["y"]), u * seconds, now["nod"])
+            spots.append(spot)
+        x, y = spots[0] + (spots[1] - spots[0]) * min(1.0, max(0.0, share))
+        x, y, _ = self.place(one, now)[0] @ (x, y, 1)
+        return float(x), float(y)
 
     # ---------------------------------------------------------------- cuts inside the shot
 
@@ -140,10 +396,11 @@ class Shot:
     def closer(self, begins: float, ends: float, seconds: float) -> numpy.ndarray | None:
         """The best closer view of this stretch: the thing that matters is big in it, and little else is cut in two."""
         moments = [begins + (ends - begins) * part for part in (0.1, 0.5, 0.95)]
-        found, there, words = [], [], []
+        found, there, words, people = [], [], [], []
         for one in self.layers:
-            if one["kind"] in ("base", "front"):
+            if one["kind"] in ("base", "front", "alive"):
                 words += one.get("words") or []
+                people += one.get("people") or []
                 continue
             looks = [self.look(one, u) for u in moments]
             spots = [
@@ -159,6 +416,11 @@ class Shot:
                 for word in one.get("words") or []
                 if (seen := self.reach(one, [word] * len(moments), moments, seconds))
             ]
+            for both in one.get("people") or []:
+                both = [self.reach(one, [part] * len(moments), moments, seconds) for part in both]
+                people += [both] if all(both) else []
+            if one.get("label"):  # nobody goes closer because of a label, they only mustn't cut through it
+                continue
             wide, tall = (box[2] - box[0]) / self.width, (box[3] - box[1]) / self.height
             if wide * tall < 0.015 or wide > 0.97 and tall > 0.9:
                 continue
@@ -178,7 +440,10 @@ class Shot:
                 calm = (view[0] + room, view[1] + room, view[2] - room, view[3] - room)
                 if any(inside(one, view) > 0 and inside(one, calm) < 1 for one in words):
                     continue
-                cut = 0.0
+                if any(headless(head, body, view) for head, body in people):
+                    continue
+                # Half a face at the side is allowed, it only isn't nice.
+                cut = sum(0.6 * part * (1 - part) for head, _ in people for part in [inside(head, view)])
                 for size, one in there:
                     part = inside(one, view)
                     # Without its upper part, a bee or a person is only a belly.
@@ -210,7 +475,7 @@ class Shot:
         without turns."""
         boxes = []
         for (left, top, right, low), u in zip(spots, moments):
-            now = language.state(self.moves, one["id"], u, seconds)
+            now = self.now(one, u, seconds)
             if now["seen"] < 0.5:
                 continue
             by, meter, foot, grow = now["by"], one.get("meter", self.width / 3), one["foot"], now["grow"]
@@ -320,6 +585,12 @@ def inside(box: tuple, view: tuple) -> float:
     return 0.0 if part < 0.02 else 1.0 if part > 0.98 else part
 
 
+def headless(head: tuple, body: tuple, view: tuple) -> bool:
+    """Somebody is in the picture, but their head is above it."""
+    across = min(head[2], view[2]) - max(head[0], view[0])
+    return across > 0.25 * (head[2] - head[0]) and head[1] < view[1] and inside(body, view) > 0
+
+
 def best(moves: list[dict]) -> float:
     """The moment that shows the shot best: everything has come in, nothing has left yet."""
     came = [
@@ -332,6 +603,8 @@ def best(moves: list[dict]) -> float:
 
 
 def film(shot: Shot, seconds: float, target: Path, rate: int = 30, quality: str = "18") -> None:
+    # Grain is hard to pack. Without an upper limit a long dark shot gets five times as big as any other.
+    most = ("-maxrate", "12M", "-bufsize", "12M") if shot.film_look else ()
     order = [
         "ffmpeg",
         "-v",
@@ -355,6 +628,7 @@ def film(shot: Shot, seconds: float, target: Path, rate: int = 30, quality: str 
         "yuv420p",
         "-crf",
         quality,
+        *most,
         "-g",
         str(rate * 2),
         "-preset",

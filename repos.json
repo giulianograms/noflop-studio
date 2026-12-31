@@ -1,5 +1,5 @@
 {
- "kit": "1.0.1",
+ "kit": "1.1.0",
  "checked": "2026-12-30",
  "about": "What setup.py can install, where it comes from and who may use it. Every address is the project's own.",
  "looks": {
@@ -15,6 +15,7 @@
   "slideshow": "2d",
   "story_cards": "2d",
   "cartoon": "3d",
+  "case_file": "3d",
   "cinema": "3d",
   "documentary": "3d",
   "flash_cuts": "3d",
@@ -70,6 +71,7 @@
     "split_report",
     "spotlight",
     "situation_room",
+    "case_file",
     "walkthrough",
     "to_camera",
     "match_cut",
@@ -147,6 +149,7 @@
     "split_report",
     "spotlight",
     "situation_room",
+    "case_file",
     "walkthrough",
     "to_camera",
     "match_cut",
@@ -192,6 +195,7 @@
     "split_report",
     "spotlight",
     "situation_room",
+    "case_file",
     "walkthrough",
     "to_camera",
     "match_cut",

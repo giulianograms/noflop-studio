@@ -39,6 +39,8 @@ To take it all away again, run `python3 setup.py --remove` and delete this folde
 - `SKILL.md` and `references/`: how to make the video, step by step
 - `tools/`: the film, the captions, the sound and the final check
 - `scene.py`, `flat.py` and `moving.py`: build a scene in 3D or as a drawing and move it
+- `case.py`, `figure.py` and `case_library.json`: the dark look with life-size glowing figures
+- `gestures.py` and `alive.py`: how these figures breathe, type, wave, walk and go from one pose to the next
 - `language.py`, `library.json` and `flat_library.json`: the plain words a scene is written in, and ready things to use in it
 - `setup.py` and `repos.json`: what gets installed and from where
 

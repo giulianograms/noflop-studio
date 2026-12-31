@@ -93,9 +93,12 @@ def mark(scene, shot, size, samples):
     own = json.dumps(parts, sort_keys=True).encode()
     for name in (
         "scene.py",
+        "case.py",
+        "figure.py",
         "flat.py",
         "language.py",
         "library.json",
+        "case_library.json",
         "flat_library.json",
         "flat_world.json",
     ):
