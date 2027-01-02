@@ -1601,6 +1601,13 @@ class Layers:
         high = (it.border_max_y - it.border_min_y) * it.resolution_y
         return {"file": f"{name}.png", "x": x, "y": y, "size": [round(wide), round(high)]}
 
+    def filled(self, piece: dict) -> dict:
+        """The counter in front of somebody, with everything that stands on it. Without this, the counter covered the
+        pan. Only its outline counts. What is inside comes out of the big picture, where nothing is missing."""
+        own = pixels(self.out / piece["file"])
+        save(inside(own, pixels(self.out / "base.png"), piece["x"], piece["y"]), self.out / piece["file"])
+        return piece
+
     def clear(self) -> None:
         drawn(self.set, self.width, self.height, self.samples, clear=True)
 
@@ -1724,10 +1731,8 @@ class Layers:
                 min(self.height, low + 0.12 * self.long),
             )
             drawn(set_, self.width, self.height, self.samples, clear=True)
-            found.append(
-                self.cut(f"{file}-front", box, front, [*others, *set_.parts_of[name]])
-                | {"kind": "front", "deep": 1.12}
-            )
+            piece = self.cut(f"{file}-front", box, front, [*others, *set_.parts_of[name]])
+            found.append(self.filled(piece) | {"kind": "front", "deep": 1.12})
         for number, change in enumerate(self.changes(name), 2):
             layer["poses"] += self.after(one, change, f"{file}-{number}", how)
             everything[name] = set_.parts_of[name]
@@ -1783,6 +1788,31 @@ def around_each(what, reach: int, how):
             found = how(found, how(numpy.roll(what, step, axis), numpy.roll(what, -step, axis)))
         what = found
     return what
+
+
+def inside(own, whole, x: int, y: int):
+    """The outline of one picture, filled with the big picture it was cut out of. `x` and `y` say where it was."""
+    import numpy
+
+    high, wide = own.shape[:2]
+    left, top = max(0, x), max(0, y)
+    right, low = min(whole.shape[1], x + wide), min(whole.shape[0], y + high)
+    # Out of focus, single dots are solid by chance. Only where all dots around are solid too, it is really inside.
+    solid = numpy.pad((own[..., 3] > 0.99).astype(numpy.float32), 2, mode="edge")
+    full = (soft(solid, 2) > 0.99)[2:-2, 2:-2, None]
+    more = numpy.zeros_like(own[..., :3])
+    part = slice(top - y, low - y), slice(left - x, right - x)
+    more[part] = whole[top:low, left:right, :3] - own[part][..., :3]
+    # Behind a soft edge, the big picture shows the wall too, and that would shine over whoever walks past. So the edge
+    # keeps its own color, and only what changed right next to it goes on into it.
+    more, known = more * full, full
+    for step, axis in ((1, 0), (-1, 0), (1, 1), (-1, 1)) * 4:
+        take = numpy.roll(known, step, axis) & ~known
+        more, known = numpy.where(take, numpy.roll(more, step, axis), more), known | take
+    wider = soft(more * full, 12) / numpy.maximum(soft(full.astype(numpy.float32), 12), 0.25)
+    made = own.copy()
+    made[..., :3] = numpy.clip(own[..., :3] + numpy.where(known, more, wider), 0, 1)
+    return made
 
 
 def soft(what, reach: int):
