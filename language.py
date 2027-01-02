@@ -53,6 +53,9 @@ def read(fragment: object, most: int = LETTERS) -> ElementTree.Element:
     text = str(fragment or "")
     if len(text) > most:
         raise Unclear("the drawing is too long")
+    # A comment without an end would make the next line search the whole text again and again.
+    if text.rfind("<!--") > text.rfind("-->") or text.count("<?") > 1:
+        raise Unclear("only plain SVG shapes are read")
     text = re.sub(r"<!--.*?-->|<\?xml[^>]*\?>", "", text, flags=re.S)
     if "<!" in text or "<?" in text:
         raise Unclear("only plain SVG shapes are read")

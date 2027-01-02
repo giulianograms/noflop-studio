@@ -15,6 +15,7 @@ import math
 import os
 import random
 import sys
+import traceback
 from pathlib import Path
 
 import bmesh
@@ -1546,7 +1547,9 @@ class Layers:
         graph = bpy.context.evaluated_depsgraph_get()
         others = {thing["id"] for thing in [*self.movers, *self.calm]}
         groups = [parts for kind, parts in set_.groups if kind == "part"]
-        groups += [set_.parts_of[thing["id"]] for thing in self.shot["put"] if thing["id"] not in others]
+        # What somebody holds is a part of that person already, see Set.give, so it is not in parts_of itself.
+        alone = [thing["id"] for thing in self.shot["put"] if thing["id"] in set_.parts_of]
+        groups += [set_.parts_of[name] for name in alone if name not in others]
         near = min((self.deep(spot) for spot in set_.bounds([one["id"]])), default=0)
         found, whose = [], {}
         for number, parts in enumerate(groups):
@@ -1839,7 +1842,9 @@ def main(words: list[str]) -> None:
             try:
                 found = layers_of(scene, shot, wide, folder, (width, height), samples).draw()
             except Exception as problem:  # noqa: BLE001 - one shot that fails leaves the others alone
-                print("FAILED", shot["number"], type(problem).__name__, problem)
+                last = traceback.extract_tb(problem.__traceback__)[-1]
+                broke = f"{type(problem).__name__} in {last.name}, line {last.lineno}"
+                print("FAILED", shot["number"], f"{broke}: {problem}")
                 continue
             (folder / "shot.json").write_text(json.dumps(found), "utf-8")
             print("DONE", shot["number"], flush=True)
